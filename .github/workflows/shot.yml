@@ -13,17 +13,25 @@ jobs:
       - run: |
           set -eux
           mkdir -p screenshots
-          CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
-          "$CHROME" --version
-          shot() { "$CHROME" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,900 --virtual-time-budget=8000 --screenshot="screenshots/$2.png" "file://$PWD/game/index.html?shot=$1"; }
-          shot dawn 1-dawn
-          shot midday 2-midday
-          shot night 3-night
-          ls -l screenshots
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow playwright
           python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
           from PIL import Image
-          import os
+          import os, shutil
+          chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+          print("chrome", chrome)
+          with sync_playwright() as pw:
+              b = pw.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
+              pg = b.new_page(viewport={"width": 1280, "height": 900})
+              for q, n in [("dawn", "1-dawn"), ("midday", "2-midday"), ("night", "3-night")]:
+                  pg.goto("file://" + os.getcwd() + "/game/index.html?shot=" + q)
+                  pg.wait_for_timeout(2000)
+                  marks = pg.evaluate("document.querySelectorAll('.mark').length")
+                  opacity = pg.evaluate("getComputedStyle(document.querySelector('.mark')).opacity")
+                  print(q, "marks", marks, "opacity", opacity)
+                  assert marks >= 6
+                  pg.screenshot(path="screenshots/" + n + ".png")
+              b.close()
           for n in ["1-dawn.png", "2-midday.png", "3-night.png"]:
               p = "screenshots/" + n
               im = Image.open(p)
@@ -36,8 +44,9 @@ jobs:
                   print(n, c, os.path.getsize(p))
               assert os.path.getsize(p) <= 262144, n
           PY
+          ls -l screenshots
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add screenshots
-          git commit -m "Add make.fun screenshots (dawn/midday/night)"
+          git commit -m "Retake make.fun screenshots with red rings" || echo "no changes"
           git push
